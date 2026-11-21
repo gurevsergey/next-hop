@@ -1,0 +1,24 @@
+[package]
+name = "next-hop"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Command-line location switcher for sing-box: per-app routing, failover, kill switch"
+license = "MIT"
+repository = "https://github.com/gurevsergey/next-hop"
+
+[[bin]]
+name = "hop"
+path = "src/main.rs"
+
+[dependencies]
+percent-encoding = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.10"
+ureq = "2"
+url = "2"
+
+[profile.release]
+lto = true
+strip = true
