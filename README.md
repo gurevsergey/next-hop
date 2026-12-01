@@ -122,6 +122,31 @@ Rule-sets come from [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geo
 hop config local_dns corp.lan,home.arpa
 ```
 
+### Subscription TLS
+
+Imported share links and sing-box JSON cannot set `tls.insecure`. Updates report
+how many profiles requested it. Rendering also protects cached profiles from older
+versions. After installing this version, run `hop reload` to re-render a running tunnel from
+its existing cache, then `hop update` to refresh it. A change from a cached insecure setting triggers reconfiguration.
+
+For a private CA, verify the CA independently and add a local `tls_trust` entry in
+`~/.config/hop/state.json` while hop is idle. Match the exact profile, server, port
+and TLS name. Use an absolute path readable by the service. Run `hop reload` to apply
+the updated trust settings. Certificate and hostname verification remain enabled.
+
+```json
+{
+  "tls_trust": {
+    "office": {
+      "server": "vpn.example.org",
+      "port": 443,
+      "server_name": "vpn.example.org",
+      "ca_file": "/etc/hop/office-ca.pem"
+    }
+  }
+}
+```
+
 ## Kill switch
 
 ```sh

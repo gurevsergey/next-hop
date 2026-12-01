@@ -59,6 +59,30 @@ fn with(mut matcher: Map<String, Value>, key: &str, value: Value) -> Map<String,
     matcher
 }
 
+fn location_outbound(state: &State, server: &Server) -> Value {
+    let mut outbound = Value::Object(server.outbound.as_object().cloned().unwrap_or_default());
+    crate::subscription::enforce_tls(&mut outbound);
+    if let Some(trust) = state.tls_trust.get(&server.name) {
+        let host = outbound["server"].as_str();
+        let sni = outbound.pointer("/tls/server_name").and_then(Value::as_str)
+            .filter(|s| !s.is_empty()).or(host);
+        if trust.ca_file.is_absolute()
+            && host == Some(trust.server.as_str())
+            && outbound["server_port"].as_u64() == Some(u64::from(trust.port))
+            && sni == Some(trust.server_name.as_str())
+            && outbound.pointer("/tls/enabled") == Some(&Value::Bool(true))
+        {
+            // The local override is authoritative for this peer.
+            if let Some(tls) = outbound["tls"].as_object_mut() {
+                tls.remove("certificate");
+                tls.insert("certificate_path".into(), json!(trust.ca_file));
+            }
+        }
+    }
+    outbound["tag"] = json!(tag_of(&server.name));
+    outbound
+}
+
 /// The config does not depend on the chosen location or on the tunnel being on:
 /// both are the `location` and `main` selectors, switched over the Clash API.
 pub fn build_config(state: &State, servers: &[Server]) -> Value {
@@ -72,11 +96,7 @@ pub fn build_config(state: &State, servers: &[Server]) -> Value {
 
     let locations: Vec<Value> = servers
         .iter()
-        .map(|s| {
-            let mut outbound = s.outbound.as_object().cloned().unwrap_or_default();
-            outbound.insert("tag".into(), json!(tag_of(&s.name)));
-            Value::Object(outbound)
-        })
+        .map(|s| location_outbound(state, s))
         .collect();
     let tags: Vec<&Value> = locations.iter().map(|o| &o["tag"]).collect();
     let mut outbounds = vec![
@@ -231,6 +251,29 @@ pub fn render(state: &mut State, servers: &[Server]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_cache_is_secured_and_local_ca_is_bound_to_matching_peer() {
+        let mut server = Server {
+            name: "office".into(),
+            outbound: json!({"type":"trojan","server":"vpn.example.org","server_port":443,
+                "tls":{"enabled":true,"insecure":true}}),
+        };
+        let mut state = State::default();
+        assert_eq!(location_outbound(&state, &server)["tls"]["insecure"], false);
+        state.tls_trust.insert("office".into(), crate::state::ProfileTrust {
+            server:"vpn.example.org".into(), port:443, server_name:"vpn.example.org".into(),
+            ca_file:"/local/office-ca.pem".into(),
+        });
+        let tls = location_outbound(&state, &server)["tls"].clone();
+        assert_eq!(tls["insecure"], false);
+        assert_eq!(tls["certificate_path"], "/local/office-ca.pem");
+        server.outbound["server_port"] = json!(444);
+        assert!(location_outbound(&state,&server)["tls"].get("certificate_path").is_none());
+        server.outbound["server_port"] = json!(443);
+        server.outbound["tls"]["server_name"] = json!("other.invalid");
+        assert!(location_outbound(&state,&server)["tls"].get("certificate_path").is_none());
+    }
 
     #[test]
     fn tags() {

@@ -31,8 +31,19 @@ pub struct State {
     pub settings: Map<String, Value>,
     /// Last measurements: name -> ms, null when the server did not answer.
     pub ping: BTreeMap<String, Option<u64>>,
+    /// Optional local CA overrides, keyed by subscription profile name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tls_trust: BTreeMap<String, ProfileTrust>,
     /// Clash API secret.
     pub secret: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ProfileTrust {
+    pub server: String,
+    pub port: u16,
+    pub server_name: String,
+    pub ca_file: std::path::PathBuf,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
